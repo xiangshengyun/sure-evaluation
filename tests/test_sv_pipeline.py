@@ -4,10 +4,12 @@ import hashlib
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 from typer.testing import CliRunner
 
 from sure_eval.evaluation.cli import app
+from sure_eval.evaluation.nodes.scoring.cosine_trial_scores import SVScoreArtifacts
 from sure_eval.evaluation.scripts.sv import describe_pipeline
 from sure_eval.evaluation.tasks.sv.pipeline import evaluate_sv_files
 
@@ -95,6 +97,41 @@ def test_sv_cleans_work_dir_when_metric_fails(
     monkeypatch.setattr("sure_eval.evaluation.tasks.sv.pipeline.score_eer", _fail)
     with pytest.raises(RuntimeError, match="sv scoring failed"):
         evaluate_sv_files(str(sample_output), str(manifest), metrics=("eer",), work_dir=work_dir)
+    assert list(work_dir.iterdir()) == []
+
+
+def test_sv_cleans_work_dir_when_label_map_creation_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample_output, manifest = _write_sv_fixture(tmp_path)
+    work_dir = tmp_path / "work"
+    real_memmap = np.memmap
+
+    def _fail_on_label_map(path, *args, **kwargs):
+        if str(path).endswith("trial_labels.uint8.mmap"):
+            raise OSError("label mapping creation failed")
+        return real_memmap(path, *args, **kwargs)
+
+    # The score map opens first, so a failure while creating the label map must
+    # still release the score map before the temporary directory is removed.
+    monkeypatch.setattr(np, "memmap", _fail_on_label_map)
+    with pytest.raises(OSError, match="label mapping creation failed"):
+        evaluate_sv_files(str(sample_output), str(manifest), work_dir=work_dir)
+    assert list(work_dir.iterdir()) == []
+
+
+def test_sv_cleans_work_dir_when_label_map_open_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample_output, manifest = _write_sv_fixture(tmp_path)
+    work_dir = tmp_path / "work"
+
+    def _fail(_self: object) -> object:
+        raise OSError("label mapping open failed")
+
+    monkeypatch.setattr(SVScoreArtifacts, "labels", _fail)
+    with pytest.raises(OSError, match="label mapping open failed"):
+        evaluate_sv_files(str(sample_output), str(manifest), work_dir=work_dir)
     assert list(work_dir.iterdir()) == []
 
 

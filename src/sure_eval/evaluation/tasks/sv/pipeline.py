@@ -6,6 +6,8 @@ import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
+import numpy as np
+
 from sure_eval.evaluation.core.types import EvaluationFiles, EvaluationReport, MetricInputContract
 from sure_eval.evaluation.nodes.scoring.cosine_trial_scores import score_cosine_trials
 from sure_eval.evaluation.nodes.scoring.det_eer import score_eer
@@ -60,8 +62,9 @@ def evaluate_sv_files(
             work_dir=temp_dir,
         )
         scores = artifacts.scores()
-        labels = artifacts.labels()
+        labels: np.memmap | None = None
         try:
+            labels = artifacts.labels()
             results: dict[str, dict[str, object]] = {}
             trace = [cosine_result]
             for metric in requested_metrics:
@@ -72,11 +75,12 @@ def evaluate_sv_files(
                 trace.append(result)
                 results[metric] = dict(result.details["result"])
         finally:
-            # Release the trial mappings before the temporary directory is
+            # Release every mapping that opened before the temporary directory is
             # removed: an open mapping keeps the files locked on Windows, and an
             # exception traceback can still reference the arrays.
             _release_trial_memmap(scores)
-            _release_trial_memmap(labels)
+            if labels is not None:
+                _release_trial_memmap(labels)
             del labels
             del scores
 

@@ -123,8 +123,11 @@ def score_cosine_trials(
         if manifest.trial_count <= 0:
             raise ValueError("SV trial manifest must declare a positive trial_count")
         scores = np.memmap(scores_path, dtype=np.float32, mode="w+", shape=(manifest.trial_count,))
-        labels = np.memmap(labels_path, dtype=np.uint8, mode="w+", shape=(manifest.trial_count,))
+        labels: np.memmap | None = None
         try:
+            labels = np.memmap(
+                labels_path, dtype=np.uint8, mode="w+", shape=(manifest.trial_count,)
+            )
             used_embedding_indexes: set[int] = set()
             missing_keys: set[str] = set()
             target_count = 0
